@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>아프리카 드림맵 🌍</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
+
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #21262d;
+    --surface3: #30363d;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --accent: #f78166;       /* 아프리카 = 따뜻한 주황-빨강 */
+    --accent2: #ffa657;      /* 황금빛 */
+    --accent3: #3fb950;      /* 초원 초록 */
+    --accent-glow: rgba(247,129,102,0.18);
+    --radius: 12px;
+    --font: 'Noto Sans KR', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: var(--font); background: var(--bg); color: var(--text); overflow-x: hidden; }
+
+  /* ───── FIREBASE SETUP SCREEN ───── */
+  #fb-setup {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 20px;
+    background: radial-gradient(ellipse at 30% 40%, rgba(247,129,102,0.12) 0%, transparent 60%),
+                radial-gradient(ellipse at 70% 70%, rgba(255,166,87,0.08) 0%, transparent 50%),
+                var(--bg);
+  }
+  .fb-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 40px; max-width: 480px; width: 100%;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+  }
+  .fb-card h1 { font-size: 1.8rem; font-weight: 900; margin-bottom: 6px; }
+  .fb-card h1 span { color: var(--accent); }
+  .fb-card p { color: var(--text-muted); font-size: 0.88rem; margin-bottom: 24px; line-height: 1.6; }
+  .fb-saved-notice {
+    background: rgba(63,185,80,0.1); border: 1px solid rgba(63,185,80,0.3);
+    border-radius: 8px; padding: 10px 14px; font-size: 0.82rem;
+    color: var(--accent3); margin-bottom: 16px; display: none;
+  }
+  .fb-input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 16px; color: var(--text);
+    font-size: 0.9rem; font-family: var(--font); outline: none;
+    transition: border-color 0.2s;
+  }
+  .fb-input:focus { border-color: var(--accent); }
+  .fb-hint { font-size: 0.78rem; color: var(--text-muted); margin: 8px 0 20px; }
+  .fb-hint code { background: var(--surface3); padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; }
+  .btn-primary {
+    width: 100%; background: var(--accent); color: white;
+    border: none; border-radius: 10px; padding: 14px;
+    font-size: 1rem; font-weight: 700; font-family: var(--font);
+    cursor: pointer; transition: opacity 0.2s, transform 0.1s;
+  }
+  .btn-primary:hover { opacity: 0.88; }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-ghost {
+    background: none; border: 1px solid var(--border); color: var(--text-muted);
+    border-radius: 8px; padding: 8px 16px; font-size: 0.82rem;
+    font-family: var(--font); cursor: pointer; margin-top: 12px;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ───── MAIN APP ───── */
+  #app { display: none; flex-direction: column; height: 100vh; }
+
+  /* Header */
+  .header {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 0 16px; display: flex; align-items: center; gap: 12px;
+    height: 52px; flex-shrink: 0; position: relative; z-index: 100;
+  }
+  .logo { font-size: 1.15rem; font-weight: 900; white-space: nowrap; }
+  .logo em { font-style: italic; color: var(--accent); }
+  .tab-group {
+    display: flex; gap: 4px; margin-left: auto;
+    background: var(--surface2); border-radius: 8px; padding: 3px;
+  }
+  .tab-btn {
+    background: none; border: none; color: var(--text-muted);
+    padding: 6px 14px; border-radius: 6px; font-size: 0.82rem;
+    font-family: var(--font); cursor: pointer; transition: all 0.15s;
+    font-weight: 500;
+  }
+  .tab-btn.active { background: var(--accent); color: white; }
+  .conn-badge {
+    font-size: 0.75rem; padding: 3px 10px; border-radius: 20px;
+    background: var(--surface3); color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .conn-badge.ok { background: rgba(63,185,80,0.15); color: var(--accent3); }
+
+  /* Map wrapper */
+  .map-wrap { flex: 1; position: relative; }
+  #map { width: 100%; height: 100%; background: #1a1a2e; }
+
+  /* Map controls */
+  .map-ctrl {
+    position: absolute; right: 12px; bottom: 40px; z-index: 500;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .map-ctrl button {
+    width: 36px; height: 36px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 1.1rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s;
+  }
+  .map-ctrl button:hover { background: var(--surface2); }
+  .pin-count {
+    position: absolute; left: 12px; bottom: 40px; z-index: 500;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 12px; font-size: 0.8rem; color: var(--text-muted);
+  }
+  .pin-count strong { color: var(--accent); font-weight: 700; }
+  .map-credit {
+    position: absolute; left: 12px; bottom: 12px; z-index: 500;
+    font-size: 0.72rem; color: rgba(255,255,255,0.4);
+  }
+
+  /* Sidebar drawer */
+  .sidebar {
+    width: 340px; background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden; flex-shrink: 0;
+  }
+  .sidebar-body { flex: 1; overflow-y: auto; padding: 16px; }
+  .sidebar-body::-webkit-scrollbar { width: 4px; }
+  .sidebar-body::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 2px; }
+
+  .content-area { flex: 1; display: flex; overflow: hidden; }
+
+  /* ─── STUDENT PANEL ─── */
+  .student-id-bar {
+    background: var(--surface2); border-radius: 10px;
+    padding: 14px; margin-bottom: 14px; display: none;
+  }
+  .student-id-bar.show { display: block; }
+  .id-form { display: flex; flex-direction: column; gap: 10px; }
+  .id-row { display: flex; gap: 8px; align-items: center; }
+  .id-label { font-size: 0.78rem; color: var(--text-muted); min-width: 28px; }
+  .id-select, .id-input {
+    flex: 1; background: var(--surface3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; color: var(--text);
+    font-size: 0.85rem; font-family: var(--font); outline: none;
+    transition: border-color 0.2s;
+  }
+  .id-select:focus, .id-input:focus { border-color: var(--accent); }
+  .btn-confirm {
+    background: var(--accent); color: white; border: none;
+    border-radius: 8px; padding: 8px 16px; font-size: 0.82rem;
+    font-family: var(--font); cursor: pointer; font-weight: 700;
+    white-space: nowrap;
+  }
+  .confirmed-bar {
+    display: none; align-items: center; justify-content: space-between;
+    background: rgba(247,129,102,0.1); border: 1px solid rgba(247,129,102,0.25);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 14px;
+  }
+  .confirmed-bar.show { display: flex; }
+  .confirmed-name { font-weight: 700; font-size: 0.9rem; }
+  .btn-change {
+    background: none; border: 1px solid var(--border); color: var(--text-muted);
+    border-radius: 6px; padding: 4px 10px; font-size: 0.75rem;
+    font-family: var(--font); cursor: pointer;
+  }
+
+  /* Search / place */
+  .section-title { font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+
+  .search-box { position: relative; margin-bottom: 8px; }
+  .search-input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px 10px 36px; color: var(--text);
+    font-size: 0.88rem; font-family: var(--font); outline: none;
+    transition: border-color 0.2s;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 0.9rem; pointer-events: none; }
+  .search-results {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; margin-bottom: 10px; display: none;
+  }
+  .search-item {
+    padding: 10px 14px; cursor: pointer; font-size: 0.85rem;
+    border-bottom: 1px solid var(--border); transition: background 0.1s;
+  }
+  .search-item:last-child { border-bottom: none; }
+  .search-item:hover { background: var(--surface3); }
+  .search-item-country { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+
+  .divider { text-align: center; font-size: 0.75rem; color: var(--text-muted); margin: 6px 0; }
+
+  .btn-add-place {
+    width: 100%; background: var(--surface2); border: 1px dashed var(--border);
+    color: var(--text-muted); border-radius: 10px; padding: 10px;
+    font-size: 0.85rem; font-family: var(--font); cursor: pointer;
+    transition: border-color 0.2s, color 0.2s; margin-bottom: 14px;
+  }
+  .btn-add-place:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Manual place form */
+  .place-form {
+    background: var(--surface2); border-radius: 10px; padding: 14px;
+    display: none; margin-bottom: 14px;
+  }
+  .place-form.show { display: block; }
+  .form-row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .form-input {
+    flex: 1; background: var(--surface3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; color: var(--text);
+    font-size: 0.83rem; font-family: var(--font); outline: none;
+    transition: border-color 0.2s;
+  }
+  .form-input:focus { border-color: var(--accent); }
+  .form-hint { font-size: 0.73rem; color: var(--text-muted); margin-bottom: 10px; }
+  .form-btns { display: flex; gap: 8px; }
+  .btn-sel { flex: 1; background: var(--accent); color: white; border: none; border-radius: 8px; padding: 9px; font-size: 0.83rem; font-family: var(--font); cursor: pointer; font-weight: 700; }
+  .btn-cancel { flex: 1; background: var(--surface3); color: var(--text-muted); border: none; border-radius: 8px; padding: 9px; font-size: 0.83rem; font-family: var(--font); cursor: pointer; }
+
+  /* Place form (selected place → add pin) */
+  .pin-form {
+    background: var(--surface2); border: 1px solid rgba(247,129,102,0.3);
+    border-radius: 10px; padding: 14px; display: none; margin-bottom: 14px;
+  }
+  .pin-form.show { display: block; }
+  .selected-place { font-weight: 700; color: var(--accent); font-size: 0.95rem; margin-bottom: 4px; }
+  .selected-sub { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 12px; }
+  .reason-input {
+    width: 100%; background: var(--surface3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px; color: var(--text);
+    font-size: 0.85rem; font-family: var(--font); outline: none;
+    resize: none; height: 70px; transition: border-color 0.2s;
+  }
+  .reason-input:focus { border-color: var(--accent); }
+
+  /* Photo upload */
+  .photo-zone {
+    border: 1.5px dashed var(--border); border-radius: 8px;
+    padding: 14px; text-align: center; cursor: pointer;
+    transition: border-color 0.2s, background 0.2s; margin: 10px 0;
+    font-size: 0.82rem; color: var(--text-muted); position: relative;
+  }
+  .photo-zone:hover, .photo-zone.drag { border-color: var(--accent); background: var(--accent-glow); }
+  .photo-zone img { max-width: 100%; max-height: 120px; border-radius: 6px; display: none; }
+  .photo-zone .photo-remove {
+    position: absolute; top: 6px; right: 8px; background: rgba(0,0,0,0.6);
+    border: none; color: white; border-radius: 50%; width: 20px; height: 20px;
+    font-size: 0.7rem; cursor: pointer; display: none; align-items: center; justify-content: center;
+  }
+  #photo-file { display: none; }
+
+  .btn-pin {
+    width: 100%; background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: white; border: none; border-radius: 10px; padding: 12px;
+    font-size: 0.92rem; font-weight: 700; font-family: var(--font);
+    cursor: pointer; transition: opacity 0.2s; margin-top: 4px;
+  }
+  .btn-pin:hover { opacity: 0.9; }
+
+  /* My pins list */
+  .my-pins-title { font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+  .pin-card {
+    background: var(--surface2); border-radius: 10px; padding: 12px;
+    margin-bottom: 8px; border: 1px solid var(--border);
+    cursor: pointer; transition: border-color 0.15s;
+  }
+  .pin-card:hover { border-color: var(--accent); }
+  .pin-card-top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .pin-card-place { font-weight: 700; font-size: 0.88rem; }
+  .pin-card-country { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+  .pin-card-reason { font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+  .pin-card-img { width: 52px; height: 52px; object-fit: cover; border-radius: 6px; margin-left: 8px; flex-shrink: 0; }
+  .empty-state { text-align: center; color: var(--text-muted); font-size: 0.85rem; padding: 20px 0; }
+
+  /* ─── TEACHER PANEL ─── */
+  .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+  .stat-card {
+    background: var(--surface2); border-radius: 10px; padding: 14px;
+    text-align: center;
+  }
+  .stat-num { font-size: 1.8rem; font-weight: 900; color: var(--accent); line-height: 1; }
+  .stat-label { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
+  .stat-card.wide { grid-column: span 2; }
+
+  .rank-list { list-style: none; }
+  .rank-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid var(--border);
+  }
+  .rank-item:last-child { border-bottom: none; }
+  .rank-num { font-weight: 900; color: var(--accent2); min-width: 20px; font-size: 0.9rem; }
+  .rank-bar-wrap { flex: 1; }
+  .rank-name { font-size: 0.85rem; font-weight: 600; }
+  .rank-bar { height: 4px; background: var(--surface3); border-radius: 2px; margin-top: 4px; }
+  .rank-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 2px; }
+  .rank-count { font-size: 0.78rem; color: var(--text-muted); min-width: 28px; text-align: right; }
+
+  .teacher-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .btn-teacher {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px; padding: 11px;
+    font-size: 0.85rem; font-family: var(--font); cursor: pointer;
+    font-weight: 500; transition: border-color 0.15s, color 0.15s;
+    text-align: left;
+  }
+  .btn-teacher:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-teacher.danger:hover { border-color: #f85149; color: #f85149; }
+
+  /* ─── POPUP / MODAL ─── */
+  .popup-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7); z-index: 2000;
+    align-items: center; justify-content: center; padding: 16px;
+  }
+  .popup-overlay.show { display: flex; }
+  .popup-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px; max-width: 440px; width: 100%;
+    max-height: 80vh; overflow-y: auto; position: relative;
+  }
+  .popup-close {
+    position: absolute; top: 14px; right: 14px;
+    background: var(--surface2); border: none; color: var(--text-muted);
+    width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
+    font-size: 0.9rem; display: flex; align-items: center; justify-content: center;
+  }
+  .popup-close:hover { color: var(--text); }
+  .popup-place { font-size: 1.2rem; font-weight: 900; margin-bottom: 4px; }
+  .popup-country { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px; }
+  .popup-img { width: 100%; max-height: 200px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: none; }
+  .popup-reason { font-size: 0.88rem; line-height: 1.6; color: var(--text); margin-bottom: 6px; }
+  .popup-who { font-size: 0.78rem; color: var(--text-muted); }
+
+  /* Gallery modal */
+  .gallery-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 16px;
+  }
+  .gallery-item {
+    background: var(--surface2); border-radius: 10px; overflow: hidden;
+    cursor: pointer; border: 1px solid var(--border); transition: border-color 0.15s;
+  }
+  .gallery-item:hover { border-color: var(--accent); }
+  .gallery-img { width: 100%; height: 90px; object-fit: cover; display: block; }
+  .gallery-no-img { width: 100%; height: 90px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; background: var(--surface3); }
+  .gallery-info { padding: 8px 10px; }
+  .gallery-place { font-size: 0.82rem; font-weight: 700; }
+  .gallery-who { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+
+  .filter-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filter-chip {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 20px; padding: 4px 12px; font-size: 0.78rem;
+    cursor: pointer; color: var(--text-muted); transition: all 0.15s;
+  }
+  .filter-chip.active { background: var(--accent); border-color: var(--accent); color: white; }
+
+  /* Responsive */
+  @media (max-width: 680px) {
+    .sidebar { display: none; }
+    .sidebar.mobile-show { display: flex; position: fixed; inset: 0; top: 52px; width: 100%; border-left: none; z-index: 900; }
+    .map-fab {
+      position: fixed; bottom: 24px; right: 16px; z-index: 800;
+      background: var(--accent); color: white; border: none;
+      border-radius: 50px; padding: 12px 20px; font-size: 0.88rem;
+      font-family: var(--font); cursor: pointer; font-weight: 700;
+      box-shadow: 0 4px 20px rgba(247,129,102,0.4);
+    }
+  }
+  @media (min-width: 681px) { .map-fab { display: none; } }
+
+  /* Leaflet dark tile override */
+  .leaflet-tile { filter: brightness(0.85) saturate(0.7); }
+  .leaflet-container { background: #1a1a2e; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════ FIREBASE SETUP ═══════════════ -->
+<div id="fb-setup">
+  <div class="fb-card">
+    <h1>🌍 아프리카 <em>드림맵</em></h1>
+    <p>사용하기 전에 Firebase 데이터베이스 URL을 입력해주세요.<br>
+       한 번 입력하면 이 기기에 저장되어 다음부터는 자동으로 연결됩니다.</p>
+    <div class="fb-saved-notice" id="fb-saved-notice">💾 저장된 Firebase URL</div>
+    <input class="fb-input" id="fb-url-input" type="url"
+           placeholder="Firebase Realtime Database URL"/>
+    <p class="fb-hint">Firebase 콘솔 → Realtime Database 화면 상단에서 복사하세요.<br>
+       형식 예시: <code>https://my-project-default-rtdb.firebaseio.com</code></p>
+    <button class="btn-primary" onclick="startApp()">시작하기 →</button>
+    <br>
+    <button class="btn-ghost" id="btn-change-url" style="display:none" onclick="clearSavedUrl()">다른 URL로 변경</button>
+  </div>
+</div>
+
+<!-- ═══════════════ MAIN APP ═══════════════ -->
+<div id="app">
+  <div class="header">
+    <div class="logo">🌍 아프리카 <em>드림맵</em></div>
+    <div class="tab-group">
+      <button class="tab-btn active" id="tab-student" onclick="switchTab('student')">✏️ 학생</button>
+      <button class="tab-btn" id="tab-teacher" onclick="switchTab('teacher')">📊 교사</button>
+    </div>
+    <div class="conn-badge" id="conn-badge">🔄 연결 중...</div>
+  </div>
+
+  <div class="content-area">
+    <!-- MAP -->
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="pin-count">🗺️ 우리 반 드림맵 · 핀 <strong id="total-pin-count">0</strong>개</div>
+      <div class="map-ctrl">
+        <button onclick="map.zoomIn()">+</button>
+        <button onclick="map.zoomOut()">−</button>
+        <button onclick="resetView()">⊙</button>
+      </div>
+      <div class="map-credit">© 지온T</div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <div class="sidebar" id="sidebar">
+      <!-- STUDENT PANEL -->
+      <div class="sidebar-body" id="panel-student">
+        <!-- ID bar (not confirmed) -->
+        <div class="student-id-bar show" id="id-bar">
+          <div class="section-title" style="margin-bottom:10px">반 · 번호 · 이름 선택</div>
+          <div class="id-form">
+            <div class="id-row">
+              <span class="id-label">반</span>
+              <select class="id-select" id="sel-class">
+                <option value="">반 선택</option>
+                <option>1반</option><option>2반</option><option>3반</option>
+                <option>4반</option><option>5반</option>
+              </select>
+            </div>
+            <div class="id-row">
+              <span class="id-label">번호</span>
+              <input class="id-input" id="inp-num" type="number" min="1" max="40" placeholder="번호">
+            </div>
+            <div class="id-row">
+              <span class="id-label">이름</span>
+              <input class="id-input" id="inp-name" type="text" placeholder="이름">
+              <button class="btn-confirm" onclick="confirmId()">✓ 확인</button>
+            </div>
+          </div>
+        </div>
+        <!-- Confirmed bar -->
+        <div class="confirmed-bar" id="confirmed-bar">
+          <span class="confirmed-name" id="confirmed-name-txt"></span>
+          <button class="btn-change" onclick="resetId()">변경</button>
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin-bottom:14px">
+
+        <!-- Search -->
+        <div class="section-title">장소 검색</div>
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input class="search-input" id="search-input" placeholder="국가 또는 도시 검색..." oninput="onSearch(this.value)">
+        </div>
+        <div class="search-results" id="search-results"></div>
+
+        <div class="divider">또는</div>
+        <button class="btn-add-place" onclick="togglePlaceForm()">📌 직접 장소 추가</button>
+
+        <!-- Manual place form -->
+        <div class="place-form" id="place-form">
+          <div class="section-title" style="margin-bottom:10px">직접 장소 입력</div>
+          <div class="form-row">
+            <input class="form-input" id="f-country" placeholder="국가">
+            <input class="form-input" id="f-city" placeholder="도시/장소">
+          </div>
+          <div class="form-row">
+            <input class="form-input" id="f-lat" placeholder="위도" type="number" step="any">
+            <input class="form-input" id="f-lng" placeholder="경도" type="number" step="any">
+          </div>
+          <p class="form-hint">위·경도 모르면 비워도 됩니다. 지도에서 대략 표시됩니다.</p>
+          <div class="form-btns">
+            <button class="btn-sel" onclick="selectManualPlace()">이 장소로 선택</button>
+            <button class="btn-cancel" onclick="togglePlaceForm()">취소</button>
+          </div>
+        </div>
+
+        <!-- Pin form (after place selected) -->
+        <div class="pin-form" id="pin-form">
+          <div class="selected-place" id="sel-place-name"></div>
+          <div class="selected-sub" id="sel-place-sub"></div>
+          <div class="section-title">가고 싶은 이유</div>
+          <textarea class="reason-input" id="reason-input" placeholder="이 곳에 가고 싶은 이유를 써보세요..."></textarea>
+
+          <div class="section-title" style="margin-top:10px">사진 첨부 — 클릭 또는 드래그</div>
+          <div class="photo-zone" id="photo-zone"
+               onclick="document.getElementById('photo-file').click()"
+               ondragover="e=>e.preventDefault()"
+               ondrop="onPhotoDrop(event)">
+            <img id="photo-preview" alt="">
+            <button class="photo-remove" id="photo-remove" onclick="removePhoto(event)">✕</button>
+            <span id="photo-placeholder">📷 클릭 · 드래그 · Ctrl+V ✕</span>
+          </div>
+          <input type="file" id="photo-file" accept="image/*" onchange="onPhotoFile(this)">
+
+          <button class="btn-pin" onclick="addPin()">📍 지도에 핀 꽂기</button>
+        </div>
+
+        <!-- My pins -->
+        <div style="margin-top:4px">
+          <div class="my-pins-title">내 핀 <span id="my-pin-count">0</span>개</div>
+          <div id="my-pins-list"><div class="empty-state">아직 핀이 없어요</div></div>
+        </div>
+      </div>
+
+      <!-- TEACHER PANEL -->
+      <div class="sidebar-body" id="panel-teacher" style="display:none">
+        <div class="section-title" style="margin-bottom:10px">📊 전체 현황</div>
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-num" id="st-total">0</div><div class="stat-label">전체 핀</div></div>
+          <div class="stat-card"><div class="stat-num" id="st-students">0</div><div class="stat-label">학생 수</div></div>
+          <div class="stat-card"><div class="stat-num" id="st-classes">0</div><div class="stat-label">참여 반</div></div>
+          <div class="stat-card"><div class="stat-num" id="st-top" style="font-size:1rem">—</div><div class="stat-label">인기 국가</div></div>
+        </div>
+        <div class="section-title" style="margin-bottom:8px">🏆 인기 국가 순위</div>
+        <ul class="rank-list" id="rank-list"></ul>
+        <div class="teacher-btns">
+          <button class="btn-teacher" onclick="openAllPins()">🔍 전체 핀 보기</button>
+          <button class="btn-teacher" onclick="openGallery()">🗺️ 드림맵 갤러리 보기</button>
+          <button class="btn-teacher" onclick="copyResult()">📋 결과 텍스트 복사</button>
+          <button class="btn-teacher danger" onclick="resetAll()">🗑️ 전체 초기화</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Mobile FAB -->
+<button class="map-fab" id="map-fab" onclick="toggleMobileSidebar()">✏️ 핀 꽂기</button>
+
+<!-- ═══════════════ PIN POPUP ═══════════════ -->
+<div class="popup-overlay" id="pin-popup">
+  <div class="popup-card">
+    <button class="popup-close" onclick="closePopup('pin-popup')">✕</button>
+    <div class="popup-place" id="pp-place"></div>
+    <div class="popup-country" id="pp-country"></div>
+    <img class="popup-img" id="pp-img" alt="">
+    <div class="popup-reason" id="pp-reason"></div>
+    <div class="popup-who" id="pp-who"></div>
+  </div>
+</div>
+
+<!-- ═══════════════ ALL PINS POPUP ═══════════════ -->
+<div class="popup-overlay" id="all-popup">
+  <div class="popup-card" style="max-width:540px">
+    <button class="popup-close" onclick="closePopup('all-popup')">✕</button>
+    <h2 style="font-size:1.1rem;margin-bottom:16px">📍 전체 핀 목록</h2>
+    <div id="all-pins-list"></div>
+  </div>
+</div>
+
+<!-- ═══════════════ GALLERY POPUP ═══════════════ -->
+<div class="popup-overlay" id="gallery-popup">
+  <div class="popup-card" style="max-width:540px">
+    <button class="popup-close" onclick="closePopup('gallery-popup')">✕</button>
+    <h2 style="font-size:1.1rem;margin-bottom:8px">🗺️ 아프리카 드림맵 갤러리</h2>
+    <div class="filter-row">
+      <span class="filter-chip active" onclick="filterGallery('all',this)">전체</span>
+      <span class="filter-chip" onclick="filterGallery('photo',this)">📷 사진 있는 것</span>
+    </div>
+    <div class="gallery-grid" id="gallery-grid"></div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════
+//  아프리카 국가/도시 데이터
+// ════════════════════════════════════════════
+const AFRICA_DATA = [
+  // 북아프리카
+  { country:"이집트", city:"카이로", lat:30.0444, lng:31.2357 },
+  { country:"이집트", city:"알렉산드리아", lat:31.2001, lng:29.9187 },
+  { country:"이집트", city:"룩소르", lat:25.6872, lng:32.6396 },
+  { country:"이집트", city:"아스완", lat:24.0889, lng:32.8998 },
+  { country:"이집트", city:"샤름엘셰이크", lat:27.9158, lng:34.3300 },
+  { country:"모로코", city:"마라케시", lat:31.6295, lng:-7.9811 },
+  { country:"모로코", city:"카사블랑카", lat:33.5731, lng:-7.5898 },
+  { country:"모로코", city:"페스", lat:34.0181, lng:-5.0078 },
+  { country:"모로코", city:"라바트", lat:34.0209, lng:-6.8416 },
+  { country:"모로코", city:"탕헤르", lat:35.7595, lng:-5.8340 },
+  { country:"튀니지", city:"튀니스", lat:36.8190, lng:10.1658 },
+  { country:"튀니지", city:"카르타고", lat:36.8525, lng:10.3233 },
+  { country:"알제리", city:"알제", lat:36.7538, lng:3.0588 },
+  { country:"리비아", city:"트리폴리", lat:32.9024, lng:13.1807 },
+  { country:"수단", city:"하르툼", lat:15.5007, lng:32.5599 },
+
+  // 동아프리카
+  { country:"케냐", city:"나이로비", lat:-1.2921, lng:36.8219 },
+  { country:"케냐", city:"몸바사", lat:-4.0435, lng:39.6682 },
+  { country:"케냐", city:"마사이마라", lat:-1.5083, lng:35.1432 },
+  { country:"탄자니아", city:"다르에스살람", lat:-6.7924, lng:39.2083 },
+  { country:"탄자니아", city:"잔지바르", lat:-6.1659, lng:39.1989 },
+  { country:"탄자니아", city:"킬리만자로", lat:-3.0674, lng:37.3556 },
+  { country:"탄자니아", city:"세렝게티", lat:-2.3333, lng:34.8333 },
+  { country:"에티오피아", city:"아디스아바바", lat:9.0300, lng:38.7400 },
+  { country:"에티오피아", city:"악숨", lat:14.1210, lng:38.7269 },
+  { country:"우간다", city:"캄팔라", lat:0.3476, lng:32.5825 },
+  { country:"르완다", city:"키갈리", lat:-1.9441, lng:30.0619 },
+  { country:"마다가스카르", city:"안타나나리보", lat:-18.9137, lng:47.5361 },
+  { country:"모잠비크", city:"마푸토", lat:-25.9692, lng:32.5732 },
+  { country:"잠비아", city:"루사카", lat:-15.4167, lng:28.2833 },
+  { country:"짐바브웨", city:"하라레", lat:-17.8292, lng:31.0522 },
+  { country:"짐바브웨", city:"빅토리아폭포", lat:-17.9310, lng:25.8265 },
+
+  // 서아프리카
+  { country:"나이지리아", city:"라고스", lat:6.5244, lng:3.3792 },
+  { country:"나이지리아", city:"아부자", lat:9.0765, lng:7.3986 },
+  { country:"가나", city:"아크라", lat:5.6037, lng:-0.1870 },
+  { country:"세네갈", city:"다카르", lat:14.7167, lng:-17.4677 },
+  { country:"코트디부아르", city:"아비장", lat:5.3600, lng:-4.0083 },
+  { country:"말리", city:"팀북투", lat:16.7735, lng:-3.0074 },
+  { country:"카메룬", city:"야운데", lat:3.8480, lng:11.5021 },
+  { country:"카메룬", city:"두알라", lat:4.0511, lng:9.7679 },
+  { country:"기니", city:"코나크리", lat:9.5370, lng:-13.6773 },
+
+  // 남아프리카
+  { country:"남아프리카공화국", city:"케이프타운", lat:-33.9249, lng:18.4241 },
+  { country:"남아프리카공화국", city:"요하네스버그", lat:-26.2041, lng:28.0473 },
+  { country:"남아프리카공화국", city:"프리토리아", lat:-25.7479, lng:28.2293 },
+  { country:"남아프리카공화국", city:"더반", lat:-29.8587, lng:31.0218 },
+  { country:"남아프리카공화국", city:"크루거국립공원", lat:-23.9884, lng:31.5547 },
+  { country:"보츠와나", city:"가보로네", lat:-24.6282, lng:25.9231 },
+  { country:"보츠와나", city:"오카방고델타", lat:-19.2833, lng:22.9833 },
+  { country:"나미비아", city:"빈트후크", lat:-22.5597, lng:17.0832 },
+  { country:"나미비아", city:"나미브사막", lat:-24.7316, lng:15.5225 },
+  { country:"앙골라", city:"루안다", lat:-8.8368, lng:13.2343 },
+  { country:"레소토", city:"마세루", lat:-29.3153, lng:27.4869 },
+  { country:"에스와티니", city:"음바바네", lat:-26.3186, lng:31.1410 },
+
+  // 중앙아프리카
+  { country:"콩고민주공화국", city:"킨샤사", lat:-4.3217, lng:15.3222 },
+  { country:"콩고공화국", city:"브라자빌", lat:-4.2634, lng:15.2429 },
+  { country:"가봉", city:"리브르빌", lat:0.3901, lng:9.4544 },
+  { country:"차드", city:"은자메나", lat:12.1048, lng:15.0444 },
+  { country:"중앙아프리카공화국", city:"방기", lat:4.3617, lng:18.5573 },
+
+  // 섬나라
+  { country:"모리셔스", city:"포르루이", lat:-20.1609, lng:57.4991 },
+  { country:"세이셸", city:"빅토리아", lat:-4.6191, lng:55.4513 },
+  { country:"카보베르데", city:"프라이아", lat:14.9315, lng:-23.5130 },
+  { country:"상투메프린시페", city:"상투메", lat:0.3365, lng:6.7273 },
+];
+
+// ════════════════════════════════════════════
+//  Firebase + State
+// ════════════════════════════════════════════
+let db = null;
+let pinsRef = null;
+let allPins = {};
+let currentStudent = null;
+let selectedPlace = null;
+let photoDataURL = null;
+let currentTab = 'student';
+let map = null;
+let markers = {};
+
+// ─── URL setup ───
+function startApp() {
+  const url = document.getElementById('fb-url-input').value.trim();
+  if (!url) { alert('Firebase URL을 입력해주세요.'); return; }
+  localStorage.setItem('africa_fb_url', url);
+  initFirebase(url);
+}
+function clearSavedUrl() {
+  localStorage.removeItem('africa_fb_url');
+  document.getElementById('fb-url-input').value = '';
+  document.getElementById('fb-saved-notice').style.display = 'none';
+  document.getElementById('btn-change-url').style.display = 'none';
+}
+window.addEventListener('load', () => {
+  const saved = localStorage.getItem('africa_fb_url');
+  if (saved) {
+    document.getElementById('fb-url-input').value = saved;
+    document.getElementById('fb-saved-notice').style.display = 'block';
+    document.getElementById('btn-change-url').style.display = 'inline-block';
+  }
+  // ?teacher 자동 교사 모드
+  if (location.search.includes('teacher')) {
+    // will switch after app init
+    window._autoTeacher = true;
+  }
+});
+
+function initFirebase(url) {
+  try {
+    const app = firebase.initializeApp({ databaseURL: url }, 'africa-dreammap-' + Date.now());
+    db = firebase.database(app);
+    pinsRef = db.ref('africa_pins');
+    showApp();
+    listenPins();
+  } catch(e) {
+    alert('Firebase 연결 실패: ' + e.message);
+  }
+}
+
+function showApp() {
+  document.getElementById('fb-setup').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  initMap();
+  if (window._autoTeacher) switchTab('teacher');
+}
+
+// ─── Leaflet map ───
+function initMap() {
+  map = L.map('map', { zoomControl: false, attributionControl: false });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+  // 아프리카 중심 & 줌
+  map.setView([0, 20], 4);
+}
+function resetView() { map.setView([0, 20], 4); }
+
+// ─── Firebase listen ───
+function listenPins() {
+  pinsRef.on('value', snap => {
+    allPins = snap.val() || {};
+    renderAllMarkers();
+    updateStats();
+    renderMyPins();
+    document.getElementById('conn-badge').textContent = '✅ 연결됨';
+    document.getElementById('conn-badge').className = 'conn-badge ok';
+  }, () => {
+    document.getElementById('conn-badge').textContent = '❌ 연결 오류';
+  });
+}
+
+// ═══ MARKER RENDERING ═══
+function makeIcon(color) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="
+      width:14px;height:14px;border-radius:50%;
+      background:${color};border:2px solid white;
+      box-shadow:0 2px 6px rgba(0,0,0,0.4);
+    "></div>`,
+    iconSize: [14,14], iconAnchor: [7,7]
+  });
+}
+
+const COLORS = ['#f78166','#ffa657','#3fb950','#58a6ff','#bc8cff','#ff7b72','#39d353'];
+
+function renderAllMarkers() {
+  // remove old
+  Object.values(markers).forEach(m => m.remove());
+  markers = {};
+  const total = Object.keys(allPins).length;
+  document.getElementById('total-pin-count').textContent = total;
+
+  // assign color by student
+  const studentColors = {};
+  let colorIdx = 0;
+  Object.values(allPins).forEach(p => {
+    const key = p.class + '-' + p.number;
+    if (!studentColors[key]) { studentColors[key] = COLORS[colorIdx++ % COLORS.length]; }
+  });
+
+  Object.entries(allPins).forEach(([id, pin]) => {
+    const key = pin.class + '-' + pin.number;
+    const color = studentColors[key] || '#f78166';
+    const m = L.marker([pin.lat, pin.lng], { icon: makeIcon(color) }).addTo(map);
+    m.on('click', () => openPinPopup(pin));
+    markers[id] = m;
+  });
+}
+
+// ═══ STUDENT IDENTITY ═══
+function confirmId() {
+  const cls = document.getElementById('sel-class').value;
+  const num = document.getElementById('inp-num').value;
+  const name = document.getElementById('inp-name').value.trim();
+  if (!cls || !num || !name) { alert('반, 번호, 이름을 모두 입력해주세요.'); return; }
+  currentStudent = { class: cls, number: parseInt(num), name };
+  document.getElementById('id-bar').classList.remove('show');
+  document.getElementById('confirmed-bar').classList.add('show');
+  document.getElementById('confirmed-name-txt').textContent = `${cls} ${num}번 ${name}`;
+}
+function resetId() {
+  currentStudent = null;
+  document.getElementById('id-bar').classList.add('show');
+  document.getElementById('confirmed-bar').classList.remove('show');
+}
+
+// ═══ SEARCH ═══
+function onSearch(q) {
+  const box = document.getElementById('search-results');
+  if (!q) { box.style.display = 'none'; return; }
+  const results = AFRICA_DATA.filter(d =>
+    d.country.includes(q) || d.city.includes(q)
+  ).slice(0, 8);
+  if (!results.length) { box.style.display = 'none'; return; }
+  box.innerHTML = results.map(r => `
+    <div class="search-item" onclick="selectPlace(${r.lat},${r.lng},'${r.city}','${r.country}')">
+      <div>${r.city}</div>
+      <div class="search-item-country">${r.country}</div>
+    </div>`).join('');
+  box.style.display = 'block';
+}
+function selectPlace(lat, lng, city, country) {
+  selectedPlace = { lat, lng, city, country };
+  document.getElementById('search-results').style.display = 'none';
+  document.getElementById('search-input').value = '';
+  document.getElementById('sel-place-name').textContent = city;
+  document.getElementById('sel-place-sub').textContent = country;
+  document.getElementById('pin-form').classList.add('show');
+  map.setView([lat, lng], 6);
+}
+
+// ═══ MANUAL PLACE ═══
+function togglePlaceForm() {
+  document.getElementById('place-form').classList.toggle('show');
+}
+function selectManualPlace() {
+  const country = document.getElementById('f-country').value.trim();
+  const city = document.getElementById('f-city').value.trim();
+  let lat = parseFloat(document.getElementById('f-lat').value) || 0;
+  let lng = parseFloat(document.getElementById('f-lng').value) || 20;
+  if (!country || !city) { alert('국가와 도시를 입력해주세요.'); return; }
+  selectedPlace = { lat, lng, city, country };
+  document.getElementById('place-form').classList.remove('show');
+  document.getElementById('sel-place-name').textContent = city;
+  document.getElementById('sel-place-sub').textContent = country;
+  document.getElementById('pin-form').classList.add('show');
+  map.setView([lat, lng], 5);
+}
+
+// ═══ PHOTO ═══
+function onPhotoFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  readPhoto(file);
+}
+function onPhotoDrop(e) {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) readPhoto(file);
+}
+function readPhoto(file) {
+  const reader = new FileReader();
+  reader.onload = ev => {
+    photoDataURL = ev.target.result;
+    const img = document.getElementById('photo-preview');
+    img.src = photoDataURL;
+    img.style.display = 'block';
+    document.getElementById('photo-placeholder').style.display = 'none';
+    document.getElementById('photo-remove').style.display = 'flex';
+  };
+  reader.readAsDataURL(file);
+}
+function removePhoto(e) {
+  e.stopPropagation();
+  photoDataURL = null;
+  document.getElementById('photo-preview').style.display = 'none';
+  document.getElementById('photo-placeholder').style.display = '';
+  document.getElementById('photo-remove').style.display = 'none';
+  document.getElementById('photo-file').value = '';
+}
+document.addEventListener('paste', e => {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (let item of items) {
+    if (item.type.startsWith('image/')) { readPhoto(item.getAsFile()); break; }
+  }
+});
+
+// ═══ ADD PIN ═══
+function addPin() {
+  if (!currentStudent) { alert('먼저 반/번호/이름을 입력해주세요.'); return; }
+  if (!selectedPlace) { alert('장소를 선택해주세요.'); return; }
+  const reason = document.getElementById('reason-input').value.trim();
+  if (!reason) { alert('가고 싶은 이유를 써주세요.'); return; }
+
+  const pin = {
+    ...currentStudent,
+    ...selectedPlace,
+    reason,
+    photo: photoDataURL || null,
+    ts: Date.now()
+  };
+  pinsRef.push(pin).then(() => {
+    document.getElementById('pin-form').classList.remove('show');
+    document.getElementById('reason-input').value = '';
+    removePhoto({ stopPropagation: ()=>{} });
+    selectedPlace = null;
+  }).catch(e => alert('저장 실패: ' + e.message));
+}
+
+// ═══ MY PINS ═══
+function renderMyPins() {
+  if (!currentStudent) return;
+  const list = document.getElementById('my-pins-list');
+  const mine = Object.entries(allPins).filter(([,p]) =>
+    p.class === currentStudent.class &&
+    p.number === currentStudent.number &&
+    p.name === currentStudent.name
+  );
+  document.getElementById('my-pin-count').textContent = mine.length;
+  if (!mine.length) { list.innerHTML = '<div class="empty-state">아직 핀이 없어요</div>'; return; }
+  list.innerHTML = mine.sort((a,b)=>b[1].ts-a[1].ts).map(([id,p])=>`
+    <div class="pin-card" onclick="map.setView([${p.lat},${p.lng}],7)">
+      <div class="pin-card-top">
+        <div>
+          <div class="pin-card-place">${p.city}</div>
+          <div class="pin-card-country">${p.country}</div>
+        </div>
+        ${p.photo ? `<img class="pin-card-img" src="${p.photo}" alt="">` : ''}
+      </div>
+      <div class="pin-card-reason">${p.reason}</div>
+    </div>`).join('');
+}
+
+// ═══ POPUP ═══
+function openPinPopup(pin) {
+  document.getElementById('pp-place').textContent = pin.city;
+  document.getElementById('pp-country').textContent = pin.country;
+  const img = document.getElementById('pp-img');
+  if (pin.photo) { img.src = pin.photo; img.style.display = 'block'; }
+  else { img.style.display = 'none'; }
+  document.getElementById('pp-reason').textContent = pin.reason;
+  document.getElementById('pp-who').textContent = `${pin.class} ${pin.number}번 ${pin.name}`;
+  document.getElementById('pin-popup').classList.add('show');
+}
+function closePopup(id) { document.getElementById(id).classList.remove('show'); }
+
+// ═══ STATS ═══
+function updateStats() {
+  const pins = Object.values(allPins);
+  document.getElementById('st-total').textContent = pins.length;
+  const students = new Set(pins.map(p => p.class + '-' + p.number + '-' + p.name));
+  document.getElementById('st-students').textContent = students.size;
+  const classes = new Set(pins.map(p => p.class));
+  document.getElementById('st-classes').textContent = classes.size;
+
+  // Country rank
+  const cnt = {};
+  pins.forEach(p => cnt[p.country] = (cnt[p.country] || 0) + 1);
+  const sorted = Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
+  document.getElementById('st-top').textContent = sorted[0]?.[0] || '—';
+
+  const max = sorted[0]?.[1] || 1;
+  document.getElementById('rank-list').innerHTML = sorted.slice(0, 10).map(([c, n], i) => `
+    <li class="rank-item">
+      <span class="rank-num">${i+1}</span>
+      <div class="rank-bar-wrap">
+        <div class="rank-name">${c}</div>
+        <div class="rank-bar"><div class="rank-bar-fill" style="width:${n/max*100}%"></div></div>
+      </div>
+      <span class="rank-count">${n}개</span>
+    </li>`).join('');
+}
+
+// ═══ TEACHER FUNCTIONS ═══
+function openAllPins() {
+  const list = document.getElementById('all-pins-list');
+  const pins = Object.entries(allPins).sort((a,b) => b[1].ts - a[1].ts);
+  list.innerHTML = pins.map(([,p]) => `
+    <div class="pin-card" onclick="map.setView([${p.lat},${p.lng}],7);closePopup('all-popup')">
+      <div class="pin-card-top">
+        <div>
+          <div class="pin-card-place">${p.city}</div>
+          <div class="pin-card-country">${p.country} · ${p.class} ${p.number}번 ${p.name}</div>
+        </div>
+        ${p.photo ? `<img class="pin-card-img" src="${p.photo}" alt="">` : ''}
+      </div>
+      <div class="pin-card-reason">${p.reason}</div>
+    </div>`).join('') || '<div class="empty-state">핀이 없습니다</div>';
+  document.getElementById('all-popup').classList.add('show');
+}
+
+let galleryFilter = 'all';
+function openGallery() {
+  renderGallery();
+  document.getElementById('gallery-popup').classList.add('show');
+}
+function filterGallery(mode, el) {
+  galleryFilter = mode;
+  document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  renderGallery();
+}
+function renderGallery() {
+  let pins = Object.values(allPins).sort((a,b) => b.ts - a.ts);
+  if (galleryFilter === 'photo') pins = pins.filter(p => p.photo);
+  document.getElementById('gallery-grid').innerHTML = pins.map(p => `
+    <div class="gallery-item" onclick="openPinPopup(${JSON.stringify(p).replace(/"/g,'&quot;')})">
+      ${p.photo
+        ? `<img class="gallery-img" src="${p.photo}" alt="">`
+        : `<div class="gallery-no-img">📍</div>`}
+      <div class="gallery-info">
+        <div class="gallery-place">${p.city}, ${p.country}</div>
+        <div class="gallery-who">${p.class} ${p.number}번 ${p.name}</div>
+      </div>
+    </div>`).join('') || '<p style="color:var(--text-muted);font-size:0.85rem;padding:10px">핀이 없습니다</p>';
+}
+
+function copyResult() {
+  const pins = Object.values(allPins).sort((a,b) => a.class.localeCompare(b.class) || a.number - b.number);
+  const text = '🌍 아프리카 드림맵 결과\n\n' +
+    pins.map(p => `[${p.class} ${p.number}번 ${p.name}] ${p.country} ${p.city}\n→ ${p.reason}`).join('\n\n');
+  navigator.clipboard.writeText(text).then(() => alert('클립보드에 복사되었습니다!'));
+}
+
+function resetAll() {
+  if (!confirm('전체 핀을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.')) return;
+  pinsRef.remove().then(() => alert('초기화 완료'));
+}
+
+// ═══ TAB ═══
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('tab-student').className = 'tab-btn' + (tab==='student'?' active':'');
+  document.getElementById('tab-teacher').className = 'tab-btn' + (tab==='teacher'?' active':'');
+  document.getElementById('panel-student').style.display = tab==='student'?'':'none';
+  document.getElementById('panel-teacher').style.display = tab==='teacher'?'':'none';
+  if (tab === 'teacher') updateStats();
+}
+
+// ═══ MOBILE ═══
+function toggleMobileSidebar() {
+  document.getElementById('sidebar').classList.toggle('mobile-show');
+}
+</script>
+</body>
+</html>
